@@ -1,0 +1,2020 @@
+-- ============================================================
+-- ZV-UI — Complete single-file library + showcase
+-- ============================================================
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+local Services = setmetatable({}, {
+    __index = function(_, serviceName)
+        return cloneref(game:GetService(serviceName))
+    end,
+})
+
+local Players         = Services.Players
+local UserInputService= Services.UserInputService
+local RunService      = Services.RunService
+local TweenService    = Services.TweenService
+local HttpService      = Services.HttpService
+
+local LocalPlayer = Players.LocalPlayer
+local Mouse       = LocalPlayer:GetMouse()
+
+local function GetGui()
+    local ok, hui = pcall(gethui)
+    if ok and hui then return hui end
+    return cloneref(game:FindService("CoreGui"))
+end
+
+local New   = Instance.new
+local Color = Color3.fromRGB
+
+local Library = {
+    DefaultKeybind = Enum.KeyCode.RightControl,
+    Connections    = {},
+
+    ShortKeybindNames = {
+        MouseButton1 = "MB1",
+        MouseButton2 = "MB2",
+        MouseButton3 = "MB3",
+        Insert       = "INS",
+        LeftAlt      = "LALT",
+        LeftControl  = "LC",
+        LeftShift    = "LS",
+        RightAlt     = "RALT",
+        RightControl = "RC",
+        RightShift   = "RS",
+        CapsLock     = "CAPS",
+        Return       = "RET",
+        Backspace    = "BSP",
+        BackSlash    = "BS",
+    },
+
+    WhitelistedMouseButtons = {
+        Enum.UserInputType.MouseButton1,
+        Enum.UserInputType.MouseButton2,
+        Enum.UserInputType.MouseButton3,
+    },
+
+    BlacklistedKeys = {
+        Enum.KeyCode.Unknown,
+        Enum.KeyCode.W,
+        Enum.KeyCode.A,
+        Enum.KeyCode.S,
+        Enum.KeyCode.D,
+        Enum.KeyCode.Up,
+        Enum.KeyCode.Left,
+        Enum.KeyCode.Down,
+        Enum.KeyCode.Right,
+        Enum.KeyCode.Slash,
+        Enum.KeyCode.Tab,
+        Enum.KeyCode.Backspace,
+        Enum.KeyCode.Escape,
+    },
+
+    SectionMeta    = {},
+    OpenDropdowns  = {},
+    InstanceThemeMap = {},
+    Flags          = {},
+    TabList        = {},
+    ElementList    = {},
+}
+
+local Theme = {
+    Accent              = Color(115, 36,  223),
+    Outline             = Color(29,  29,  29 ),
+    OutlineDark         = Color(0,   0,   0  ),
+    TabBackground       = Color(41,  41,  41 ),
+    Background          = Color(12,  12,  12 ),
+    TextLight           = Color(255, 255, 255),
+    TextDark            = Color(144, 144, 144),
+    TextRisky           = Color(200, 0,   0  ),
+    White               = Color(255, 255, 255),
+    DropdownOptionBg    = Color(60,  60,  60 ),
+    TabUnselected       = Color(51,  51,  51 ),
+    ComponentBackground = Color(38,  38,  38 ),
+    SectionBackground   = Color(20,  20,  20 ),
+    TopBarBackground    = Color(27,  25,  33 ),
+}
+
+local Renderer = {}
+
+function Renderer:TrackProperty(instance, property, themeKey)
+    if Library.InstanceThemeMap[instance] then
+        Library.InstanceThemeMap[instance][property] = themeKey
+    else
+        Library.InstanceThemeMap[instance] = { [property] = themeKey }
+    end
+end
+
+function Renderer:Create(className, properties, children)
+    local ok, result = pcall(function()
+        local inst = New(className)
+
+        for prop, val in pairs(properties) do
+            if prop:find("Color") and type(val) == "string" and className ~= "UIGradient" then
+                Renderer:TrackProperty(inst, prop, val)
+                inst[prop] = Theme[val]
+            else
+                inst[prop] = val
+            end
+        end
+
+        if children then
+            for _, child in pairs(children) do
+                child.Parent = inst
+            end
+        end
+
+        return inst
+    end)
+
+    if ok then return result end
+    warn("[ZV-UI] Failed to create:", className, result)
+    return nil
+end
+
+function Renderer:SetTheme(key, newColor)
+    if Theme[key] == newColor then return end
+    Theme[key] = newColor
+
+    for inst, props in pairs(Library.InstanceThemeMap) do
+        for prop, trackedKey in pairs(props) do
+            if trackedKey == key then
+                inst[prop] = newColor
+            end
+        end
+    end
+end
+
+function Renderer:Connect(signal, callback)
+    local connection
+    local ok, err = pcall(function()
+        connection = signal:Connect(callback)
+    end)
+    if not ok then
+        warn("[ZV-UI] Signal connect failed:", err)
+        return nil
+    end
+    table.insert(Library.Connections, connection)
+    return connection
+end
+
+function Renderer:Ripple(parent, x, y)
+    if not parent then return end
+    parent.ClipsDescendants = true
+
+    local ripple = New("ImageLabel")
+    ripple.ScaleType          = Enum.ScaleType.Stretch
+    ripple.Parent             = parent
+    ripple.BackgroundTransparency = 1
+    ripple.ZIndex             = 10
+    ripple.Image              = "rbxassetid://266543268"
+    ripple.ImageColor3        = Color(210, 210, 210)
+    ripple.ImageTransparency  = 0.4
+
+    local corner = New("UICorner")
+    corner.CornerRadius = UDim.new(0, 4)
+    corner.Parent = ripple
+
+    ripple.Position = UDim2.new(0, x - ripple.AbsolutePosition.X, 0, y - ripple.AbsolutePosition.Y)
+
+    local size = parent.AbsoluteSize
+    local diameter = math.max(size.X, size.Y) * 1.5
+
+    ripple:TweenSizeAndPosition(
+        UDim2.new(0, diameter, 0, diameter),
+        UDim2.new(0.5, -diameter / 2, 0.5, -diameter / 2),
+        "Out", "Quad", 0.5, false, nil
+    )
+    TweenService:Create(ripple, TweenInfo.new(0.6, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut), {
+        ImageTransparency = 1,
+    }):Play()
+
+    task.wait(0.6)
+    ripple:Destroy()
+end
+
+function Renderer:Fade(frame, visible)
+    task.spawn(function()
+        local textTween = TweenInfo.new(0.4, Enum.EasingStyle.Exponential)
+        local frameTween = TweenInfo.new(0.7, Enum.EasingStyle.Exponential)
+
+        for _, desc in pairs(frame:GetDescendants()) do
+            if desc:IsA("TextLabel") or desc:IsA("TextButton") or desc:IsA("TextBox") then
+                TweenService:Create(desc, textTween, { TextTransparency = visible and 0 or 1 }):Play()
+            end
+        end
+        for _, desc in pairs(frame:GetDescendants()) do
+            if desc:IsA("UIStroke") then
+                TweenService:Create(desc, textTween, { Transparency = visible and 0 or 1 }):Play()
+            end
+        end
+        for _, desc in pairs(frame:GetDescendants()) do
+            if (desc:IsA("Frame") or desc:IsA("ScrollingFrame")) and desc.BackgroundTransparency ~= 1 then
+                local alpha = visible and 0 or 0.9
+                TweenService:Create(desc, frameTween, { BackgroundTransparency = alpha }):Play()
+                TweenService:Create(desc.Parent, frameTween, { BackgroundTransparency = alpha }):Play()
+            end
+        end
+
+        task.delay(0.5, function() frame.Visible = visible end)
+    end)
+end
+
+function Renderer:MouseOverOpenElement()
+    for frame in pairs(Library.OpenDropdowns) do
+        local pos  = frame.AbsolutePosition
+        local size = frame.AbsoluteSize
+        if Mouse.X >= pos.X and Mouse.X <= pos.X + size.X
+        and Mouse.Y >= pos.Y and Mouse.Y <= pos.Y + size.Y then
+            return true
+        end
+    end
+    return false
+end
+
+function Renderer:AddTooltip(text, hoverTarget, container)
+    local tooltip = Renderer:Create("Frame", {
+        BackgroundColor3 = "Background",
+        BorderColor3     = "Outline",
+        ZIndex           = 1,
+        Visible          = false,
+        AnchorPoint      = Vector2.new(0, 0),
+        AutomaticSize    = Enum.AutomaticSize.XY,
+        Size             = UDim2.new(0, 60, 0, 16),
+        Parent           = container,
+    })
+
+    local label = Renderer:Create("TextLabel", {
+        FontFace          = Font.fromEnum(Enum.Font.Code),
+        ZIndex            = 1,
+        TextColor3        = "TextLight",
+        TextSize          = 14,
+        TextWrapped       = true,
+        TextXAlignment    = Enum.TextXAlignment.Center,
+        TextYAlignment    = Enum.TextYAlignment.Center,
+        AutomaticSize     = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        BorderSizePixel   = 0,
+        Size              = UDim2.new(1, 0, 1, 0),
+        Parent            = tooltip,
+    })
+
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), PaddingTop = UDim.new(0,4), Parent = tooltip })
+
+    UserInputService.InputChanged:Connect(function(input)
+        if tooltip.Visible and input.UserInputType == Enum.UserInputType.MouseMovement then
+            local mouse = UserInputService:GetMouseLocation()
+            tooltip.Position = UDim2.fromOffset(
+                mouse.X - container.AbsolutePosition.X,
+                mouse.Y - 2
+            )
+        end
+    end)
+
+    Renderer:Connect(hoverTarget.MouseEnter, function()
+        tooltip.Visible = true
+        label.Text = text
+    end)
+    Renderer:Connect(hoverTarget.MouseLeave, function()
+        tooltip.Visible = false
+    end)
+end
+
+function Renderer.Proxify(target)
+    local listeners = {}
+    local changed   = New("BindableEvent")
+    target.Changed  = changed.Event
+
+    target.GetPropertyChangedSignal = function(_, prop)
+        local event = New("BindableEvent")
+        listeners[prop] = listeners[prop] or {}
+        table.insert(listeners[prop], event)
+        return event.Event
+    end
+
+    local proxy = { Internal = target }
+    setmetatable(proxy, {
+        __index = function(_, key) return target[key] end,
+        __newindex = function(_, key, val)
+            local old = target[key]
+            target[key] = val
+            changed:Fire(key, val, old)
+            if listeners[key] then
+                for _, evt in ipairs(listeners[key]) do
+                    evt:Fire(val, old)
+                end
+            end
+        end,
+    })
+    return proxy
+end
+
+function Renderer.Coerce(value, fallback, expectedType, shouldProxy)
+    local result = typeof(value) == expectedType and value or fallback
+    return shouldProxy and Renderer.Proxify(result) or result
+end
+
+local function EnsureFolder(path)
+    if not isfolder(path)              then makefolder(path)              end
+    if not isfolder(path.."\\Configs") then makefolder(path.."\\Configs") end
+end
+
+local function ListConfigs(folderPath)
+    EnsureFolder(folderPath)
+    local names = {}
+    for _, file in pairs(listfiles(folderPath.."\\Configs")) do
+        names[#names+1] = file:gsub(folderPath.."\\Configs\\",""):gsub(".cfg","")
+    end
+    return names
+end
+
+local function FindElementByFlag(flag)
+    for _, el in pairs(Library.ElementList) do
+        if el.Flag == flag then return el end
+    end
+end
+
+local function ColorToHSVString(c3)
+    local h, s, v = c3:ToHSV()
+    return ("rgb(%s,%s,%s)"):format(h, s, v)
+end
+
+local function HSVStringToColor(str)
+    local parts = {}
+    for n in (str:sub(5, #str-1)..","):gmatch("(.-),") do
+        parts[#parts+1] = tonumber(n)
+    end
+    if #parts == 3 then return Color3.fromHSV(parts[1], parts[2], parts[3]) end
+end
+
+local TabMeta     = {}
+local SectionMeta = {}
+
+Library.__index     = Library
+TabMeta.__index     = TabMeta
+SectionMeta.__index = SectionMeta
+
+local MainFrame
+local TabBar
+local PageFrame
+local IsFirstTab = true
+
+function Library:CreateWindow(config)
+    config = config or {}
+
+    local cfg = {
+        Title     = Renderer.Coerce(config.Title,     "Window",   "string",  false),
+        GameTitle = Renderer.Coerce(config.GameTitle,  "no game",  "string",  false),
+        TabStyle  = Renderer.Coerce(config.TabStyle,   "Left",     "string",  false),
+        Tabs      = Renderer.Coerce(config.Tabs,       {},         "table",   false),
+        Opened    = Renderer.Coerce(config.Opened,     false,      "boolean", false),
+    }
+
+    local WatermarkGui = Renderer:Create("ScreenGui", { ResetOnSpawn = false, Parent = GetGui() })
+    WatermarkGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    local WindowGui = Renderer:Create("ScreenGui", { ResetOnSpawn = false, Parent = GetGui() })
+    local NotifGui  = Renderer:Create("ScreenGui", { ResetOnSpawn = false, Parent = GetGui() })
+
+    Renderer:Create("UIListLayout", {
+        SortOrder            = Enum.SortOrder.LayoutOrder,
+        Padding              = UDim.new(0, 10),
+        HorizontalAlignment  = Enum.HorizontalAlignment.Left,
+        Parent               = NotifGui,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,10), PaddingTop = UDim.new(0,40), Parent = NotifGui })
+
+    local Frame = Renderer:Create("Frame", {
+        AnchorPoint     = Vector2.new(0.5, 0.5),
+        BackgroundColor3 = "Background",
+        BorderColor3    = "OutlineDark",
+        BorderSizePixel = 2,
+        Position        = UDim2.new(0.5, 0, 0.5, 0),
+        Size            = UDim2.new(0, 700, 0, 640),
+        Parent          = WindowGui,
+    })
+    MainFrame = Frame
+
+    local ResizeHandle = Renderer:Create("ImageButton", {
+        AnchorPoint          = Vector2.new(1, 1),
+        BackgroundTransparency = 1,
+        BorderSizePixel      = 0,
+        Position             = UDim2.new(1, 0, 1, 0),
+        Size                 = UDim2.new(0, 10, 0, 10),
+        Parent               = MainFrame,
+    })
+
+    Renderer:Create("Frame", {
+        BackgroundColor3 = "Outline",
+        BorderMode       = Enum.BorderMode.Inset,
+        BorderSizePixel  = 0,
+        Position         = UDim2.new(0, 0, 0, 22),
+        Size             = UDim2.new(1, 0, 0, 2),
+        Parent           = MainFrame,
+    })
+
+    Renderer:Create("UIStroke", { Color = "Outline", Parent = MainFrame })
+
+    local DragHandle = Renderer:Create("TextButton", {
+        FontFace         = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+        TextSize         = 14,
+        Text             = "",
+        BackgroundTransparency = 1,
+        BorderSizePixel  = 0,
+        Size             = UDim2.new(1, -80, 0, 20),
+        Parent           = MainFrame,
+    })
+
+    local PreviewButton = Renderer:Create("TextButton", {
+        FontFace         = Font.fromEnum(Enum.Font.Code),
+        RichText         = true,
+        Text             = "Preview",
+        TextColor3       = "TextDark",
+        TextSize         = 13,
+        AnchorPoint      = Vector2.new(1, 0),
+        TextXAlignment   = Enum.TextXAlignment.Right,
+        BackgroundTransparency = 1,
+        Size             = UDim2.new(0, 50, 0, 20),
+        Position         = UDim2.new(1, -8, 0, 0),
+        Parent           = MainFrame,
+    })
+
+    local TitleLabel = Renderer:Create("TextLabel", {
+        FontFace         = Font.fromEnum(Enum.Font.Code),
+        RichText         = true,
+        Text             = cfg.Title,
+        TextColor3       = "TextLight",
+        TextSize         = 13,
+        TextXAlignment   = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position         = UDim2.new(0, 8, 0, 0),
+        Parent           = MainFrame,
+    })
+
+    local SeparatorLabel = Renderer:Create("TextLabel", {
+        FontFace         = Font.fromEnum(Enum.Font.Code),
+        RichText         = true,
+        Text             = "|",
+        TextColor3       = "TextLight",
+        TextSize         = 13,
+        TextXAlignment   = Enum.TextXAlignment.Center,
+        BackgroundTransparency = 1,
+        Position         = UDim2.new(1, 20, 0, 0),
+        Parent           = TitleLabel,
+    })
+
+    local GameTitleLabel = Renderer:Create("TextLabel", {
+        FontFace         = Font.fromEnum(Enum.Font.Code),
+        RichText         = true,
+        Text             = cfg.GameTitle,
+        TextColor3       = "Accent",
+        TextSize         = 13,
+        TextXAlignment   = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        Position         = UDim2.new(1, 4, 0, 0),
+        Parent           = SeparatorLabel,
+    })
+
+    local TabBarFrame = Renderer:Create("Frame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel        = 0,
+        Position               = UDim2.new(0, 0, 0, 25),
+        Size                   = UDim2.new(1, 0, 0, 20),
+        Parent                 = MainFrame,
+    })
+    TabBar = TabBarFrame
+
+    local alignment = cfg.TabStyle == "Center" and Enum.HorizontalAlignment.Center
+                   or cfg.TabStyle == "Right"  and Enum.HorizontalAlignment.Right
+                   or Enum.HorizontalAlignment.Left
+
+    Renderer:Create("UIListLayout", {
+        FillDirection       = Enum.FillDirection.Horizontal,
+        SortOrder           = Enum.SortOrder.LayoutOrder,
+        HorizontalAlignment = alignment,
+        VerticalAlignment   = Enum.VerticalAlignment.Center,
+        Parent              = TabBarFrame,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,8), Parent = TabBarFrame })
+
+    local PageArea = Renderer:Create("Frame", {
+        BackgroundTransparency = 1,
+        BackgroundColor3       = "Background",
+        BorderMode             = Enum.BorderMode.Inset,
+        BorderSizePixel        = 0,
+        Position               = UDim2.new(0, 8, 0, 54),
+        Size                   = UDim2.new(1, -16, 1.02, -76),
+        Parent                 = MainFrame,
+    })
+    PageFrame = PageArea
+
+    TitleLabel.Size     = UDim2.new(0, TitleLabel.TextBounds.X,     0, 20)
+    SeparatorLabel.Size = UDim2.new(0, SeparatorLabel.TextBounds.X, 0, 20)
+    GameTitleLabel.Size = UDim2.new(0, GameTitleLabel.TextBounds.X, 0, 20)
+
+    local function MakeDraggable(handle, target, onMove)
+        local startMouse, startPos
+        handle.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                startMouse = UserInputService:GetMouseLocation()
+                startPos   = target.AbsolutePosition
+            end
+        end)
+        UserInputService.InputChanged:Connect(function(input)
+            if startPos and input.UserInputType == Enum.UserInputType.MouseMovement then
+                local now   = UserInputService:GetMouseLocation()
+                local delta = now - startMouse
+                startMouse  = now
+                onMove(target.Position + UDim2.fromOffset(delta.X, delta.Y))
+            end
+        end)
+        handle.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                startMouse, startPos = nil, nil
+            end
+        end)
+    end
+
+    local function MakeResizable(handle, target, minSize, onResize)
+        local startMouse, startSize
+        handle.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                startMouse = UserInputService:GetMouseLocation()
+                startSize  = target.AbsoluteSize
+            end
+        end)
+        UserInputService.InputChanged:Connect(function(input)
+            if startSize and input.UserInputType == Enum.UserInputType.MouseMovement then
+                local delta   = UserInputService:GetMouseLocation() - startMouse
+                local newSize = startSize + delta
+                onResize(UDim2.fromOffset(
+                    math.max(minSize.X, newSize.X),
+                    math.max(minSize.Y, newSize.Y)
+                ))
+            end
+        end)
+        handle.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 then
+                startMouse, startSize = nil, nil
+            end
+        end)
+    end
+
+    MakeDraggable(DragHandle, MainFrame, function(pos) MainFrame.Position = pos end)
+    MakeResizable(ResizeHandle, MainFrame, Vector2.new(400, 460), function(size) MainFrame.Size = size end)
+
+    function cfg:Watermark(_, username, uid)
+        local label = Renderer:Create("TextLabel", {
+            FontFace         = Font.fromEnum(Enum.Font.Code),
+            RichText         = true,
+            Text             = "",
+            TextColor3       = "TextLight",
+            TextSize         = 13,
+            Size             = UDim2.new(0, 60, 0, 25),
+            BackgroundColor3 = "Background",
+            AutomaticSize    = Enum.AutomaticSize.XY,
+            TextXAlignment   = Enum.TextXAlignment.Left,
+            Position         = UDim2.new(0.025, 0, 0.01, 0),
+            Parent           = WatermarkGui,
+        })
+
+        local stroke   = New("UIStroke", label)
+        stroke.ApplyStrokeMode = "Border"
+        stroke.Color   = Color3.new(1, 1, 1)
+        local gradient = New("UIGradient", stroke)
+
+        task.spawn(function()
+            while task.wait() do
+                local hex = Theme.Accent:ToHex()
+                label.Text = (" %s<font color='#%s'>.vip</font>  |  uid: <font color='#%s'>%s</font>  |  game: <font color='#%s'>%s</font>  ")
+                    :format(username, hex, hex, uid or "dev", hex, cfg.GameTitle)
+                gradient.Color = ColorSequence.new({
+                    ColorSequenceKeypoint.new(0, Theme.Accent),
+                    ColorSequenceKeypoint.new(1, Theme.OutlineDark),
+                })
+                gradient.Rotation = (gradient.Rotation + 0.8) % 360
+            end
+        end)
+    end
+
+    function cfg:SetWatermark(enabled)
+        WatermarkGui.Enabled = enabled
+    end
+
+    function cfg:Notify(options)
+        options = options or {}
+        local text     = options.Text     or options.text     or "Notification"
+        local duration = options.Duration or options.duration or 4
+        local accent   = options.Color    or Theme.Accent
+
+        local startTime = tick()
+
+        local notifFrame = Renderer:Create("Frame", {
+            AutomaticSize    = Enum.AutomaticSize.Y,
+            BackgroundColor3 = "Background",
+            BorderColor3     = "Outline",
+            Size             = UDim2.new(0, 160, 0, 27),
+            Parent           = NotifGui,
+        })
+
+        local progressBar = Renderer:Create("Frame", {
+            BorderSizePixel  = 0,
+            Size             = UDim2.new(0, 0, 0, 2),
+            Parent           = notifFrame,
+        })
+        progressBar.BackgroundColor3 = accent
+
+        Renderer:Create("TextLabel", {
+            FontFace         = Font.fromEnum(Enum.Font.Code),
+            Text             = text,
+            TextColor3       = "TextLight",
+            TextDirection    = Enum.TextDirection.RightToLeft,
+            TextSize         = 14,
+            TextWrapped      = true,
+            TextXAlignment   = Enum.TextXAlignment.Left,
+            TextYAlignment   = Enum.TextYAlignment.Top,
+            AutomaticSize    = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            BorderSizePixel  = 0,
+            Size             = UDim2.new(1, 0, 0.778, 0),
+            Parent           = notifFrame,
+        })
+        Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), PaddingTop = UDim.new(0,4), Parent = notifFrame })
+        Renderer:Create("UIPadding", { PaddingBottom = UDim.new(0,4), Parent = notifFrame })
+
+        local done = false
+        local conn = Renderer:Connect(RunService.Heartbeat, function()
+            local elapsed = tick() - startTime
+            progressBar.Size = UDim2.new(elapsed / duration, 0, 0, 4)
+            if elapsed >= duration and not done then
+                done = true
+                notifFrame:Destroy()
+            end
+        end)
+    end
+
+    function cfg:Unload()
+        for _, c in ipairs(Library.Connections) do c:Disconnect() end
+        WatermarkGui:Destroy()
+        NotifGui:Destroy()
+        WindowGui:Destroy()
+    end
+
+    function cfg:SaveConfig(folderPath, configName)
+        EnsureFolder(folderPath)
+        local data = {}
+        for _, el in pairs(Library.ElementList) do
+            if el.Flag then data[el.Flag] = Library.Flags[el.Flag] end
+        end
+        writefile(folderPath.."\\Configs\\"..configName..".cfg", HttpService:JSONEncode(data))
+    end
+
+    function cfg:LoadConfig(folderPath, configName)
+        if not table.find(ListConfigs(folderPath), configName) then return end
+        local data = HttpService:JSONDecode(readfile(folderPath.."\\Configs\\"..configName..".cfg"))
+        for flag, val in pairs(data) do
+            local el = FindElementByFlag(flag)
+            if el then
+                if el.IsMultiDropdown then
+                    for _, v in pairs(val) do
+                        el.Default[#el.Default+1] = v
+                        el.Value = v
+                    end
+                elseif el.IsColorPicker and type(val) == "string" and val:sub(1,3) == "rgb" then
+                    local c = HSVStringToColor(val)
+                    if c then el.Default = c end
+                else
+                    el.Default = val
+                end
+            end
+        end
+    end
+
+    function cfg:DeleteConfig(folderPath, configName)
+        if table.find(ListConfigs(folderPath), configName) then
+            delfile(folderPath.."\\Configs\\"..configName..".cfg")
+        end
+    end
+
+    function cfg:GetConfigList(folderPath)
+        return ListConfigs(folderPath)
+    end
+
+    function cfg:AddSettingsTab(folderPath)
+        local settingsTab  = cfg:AddTab({ Title = " Settings " })
+        local uiSection    = settingsTab:AddGroupBox({ Title = "UI",      Side = "Left"   })
+        local creditSection= settingsTab:AddGroupBox({ Title = "Credits", Side = "Middle" })
+
+        creditSection:AddLabel({ Text = "Overlord: luabyte" })
+        creditSection:AddLabel({ Text = "CEO: lek"          })
+        creditSection:AddLabel({ Text = "UI Dev: qw"        })
+        creditSection:AddLine()
+        creditSection:AddLabel({ Text = "Staff: till"       })
+        creditSection:AddLabel({ Text = "Staff: oldticket"  })
+        creditSection:AddLine()
+        creditSection:AddLabel({ Text = "Richest: cedy"     })
+        creditSection:AddLabel({ Text = "Hecker: hamster"   })
+
+        uiSection:AddButton({
+            Title    = "Unload",
+            Callback = function() task.wait(1) cfg:Unload() end,
+        })
+
+        uiSection:AddKeyPicker({
+            Title    = "UI Keybind",
+            Flag     = "UI_Keybind",
+            Default  = "RightControl",
+            Mode     = "Toggle",
+            Value    = true,
+            Callback = function(state) Renderer:Fade(MainFrame, state) end,
+        })
+
+        Renderer:Fade(MainFrame, true)
+
+        uiSection:AddColorPicker({
+            Title    = "Accent Color",
+            Flag     = "UI_Accent",
+            Default  = Theme.Accent,
+            Callback = function(color) Renderer:SetTheme("Accent", color) end,
+        })
+
+        uiSection:AddToggle({
+            Title    = "Watermark",
+            Flag     = "UI_Watermark",
+            Default  = false,
+            Callback = function(state) cfg:SetWatermark(state) end,
+        })
+
+        local configDropdown = uiSection:AddDropdown({ Title = "Config List", Flag = "Config_List" })
+
+        local function RefreshConfigs()
+            configDropdown:Clear()
+            configDropdown:AddOption(cfg:GetConfigList(folderPath))
+        end
+        RefreshConfigs()
+
+        local configNameInput = uiSection:AddInput({ Title = "Config Name" })
+        configNameInput:Tooltip("Name your config to save or load")
+
+        uiSection:AddButton({
+            Title    = "Save",
+            Callback = function()
+                cfg:SaveConfig(folderPath, configNameInput.Default)
+                cfg:Notify({ Text = "Saved: "..configNameInput.Default, Color = Color3.fromRGB(0,255,0) })
+                RefreshConfigs()
+            end,
+        })
+
+        uiSection:AddButton({
+            Title    = "Load",
+            Callback = function()
+                cfg:LoadConfig(folderPath, configDropdown.Default)
+                cfg:Notify({ Text = "Loaded: "..configDropdown.Default, Color = Color3.fromRGB(0,200,255) })
+                task.wait(0.1); RefreshConfigs()
+            end,
+        })
+
+        uiSection:AddButton({
+            Title    = "Delete",
+            Callback = function()
+                cfg:DeleteConfig(folderPath, configDropdown.Default)
+                cfg:Notify({ Text = "Deleted: "..configDropdown.Default, Color = Color3.fromRGB(255,60,60) })
+                RefreshConfigs()
+            end,
+        })
+
+        uiSection:AddButton({ Title = "Refresh List", Callback = RefreshConfigs })
+    end
+
+    IsFirstTab = true
+    return setmetatable(cfg, Library)
+end
+
+function Library:AddTab(config)
+    config = config or {}
+
+    local tab = {
+        Title       = Renderer.Coerce(config.Title,    "Tab",   "string",  false),
+        Selected    = Renderer.Coerce(config.Selected, false,   "boolean", false),
+        SideColumns = {},
+    }
+
+    local TabButton = Renderer:Create("TextButton", {
+        AutomaticSize    = Enum.AutomaticSize.X,
+        BackgroundColor3 = "TabBackground",
+        BorderSizePixel  = 0,
+        AutoButtonColor  = false,
+        Size             = UDim2.new(0, 0, 1, 0),
+        Parent           = TabBar,
+    })
+
+    local TabIndicator = Renderer:Create("Frame", {
+        BackgroundColor3 = "TabUnselected",
+        BorderMode       = Enum.BorderMode.Inset,
+        BorderSizePixel  = 0,
+        Position         = UDim2.new(0, 0, 1, 0),
+        Size             = UDim2.new(1, 4, 0, 2),
+        Parent           = TabButton,
+    })
+
+    Renderer:Create("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255,255,255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(120,120,120)),
+        }),
+        Rotation = -90,
+        Parent   = TabButton,
+    })
+
+    local TabLabel = Renderer:Create("TextLabel", {
+        FontFace         = Font.fromEnum(Enum.Font.Code),
+        TextColor3       = "TextDark",
+        TextSize         = 14,
+        Text             = tab.Title,
+        AutomaticSize    = Enum.AutomaticSize.X,
+        BackgroundTransparency = 1,
+        BorderSizePixel  = 0,
+        Position         = UDim2.new(0, 2, 0, 0),
+        Size             = UDim2.new(1, 0, 1, 0),
+        Parent           = TabButton,
+    })
+
+    local Page = Renderer:Create("ScrollingFrame", {
+        BackgroundTransparency = 0,
+        AutomaticCanvasSize    = Enum.AutomaticSize.Y,
+        CanvasSize             = UDim2.new(),
+        ScrollBarImageColor3   = "Accent",
+        ScrollBarThickness     = 4,
+        ScrollingDirection     = Enum.ScrollingDirection.Y,
+        Active                 = true,
+        Visible                = false,
+        BackgroundColor3       = "Background",
+        BorderMode             = Enum.BorderMode.Inset,
+        BorderSizePixel        = 0,
+        Position               = UDim2.new(0, 1, 0, 0),
+        Size                   = UDim2.new(1, -2, 1, -2),
+        Parent                 = PageFrame,
+    })
+
+    local columns = {}
+    for _ = 1, 3 do
+        local col = Renderer:Create("Frame", {
+            BackgroundTransparency = 1,
+            BackgroundColor3       = "Background",
+            BorderSizePixel        = 0,
+            Size                   = UDim2.new(0.326, 0, 1, 0),
+            Parent                 = Page,
+        })
+        Renderer:Create("UIListLayout", {
+            Padding             = UDim.new(0, 10),
+            HorizontalAlignment = Enum.HorizontalAlignment.Center,
+            SortOrder           = Enum.SortOrder.LayoutOrder,
+            Parent              = col,
+        })
+        columns[#columns+1] = col
+    end
+
+    Renderer:Create("UIListLayout", {
+        Padding             = UDim.new(0, 8),
+        FillDirection       = Enum.FillDirection.Horizontal,
+        HorizontalAlignment = Enum.HorizontalAlignment.Center,
+        SortOrder           = Enum.SortOrder.LayoutOrder,
+        Parent              = Page,
+    })
+
+    tab.SideColumns = { Left = columns[1], Middle = columns[2], Right = columns[3] }
+
+    function tab:SetSelected(state)
+        task.spawn(function()
+            self.Selected = state
+            Renderer:Fade(Page, state)
+
+            local indicatorColor = state and Theme.Accent or Theme.TabUnselected
+            TweenService:Create(TabIndicator, TweenInfo.new(0.4, Enum.EasingStyle.Exponential), {
+                BackgroundColor3 = indicatorColor,
+            }):Play()
+            Renderer:TrackProperty(TabIndicator, "BackgroundColor3", state and "Accent" or "TabUnselected")
+
+            local labelColor = state and Theme.Accent or Theme.TextDark
+            TweenService:Create(TabLabel, TweenInfo.new(0.4, Enum.EasingStyle.Exponential), {
+                TextColor3 = labelColor,
+            }):Play()
+            Renderer:TrackProperty(TabLabel, "TextColor3", state and "Accent" or "TextDark")
+        end)
+    end
+
+    if IsFirstTab then
+        IsFirstTab = false
+        tab:SetSelected(true)
+    end
+
+    Renderer:Connect(TabButton.MouseButton1Down, function()
+        if not tab.Selected then
+            tab:SetSelected(true)
+            for _, other in pairs(self.TabList) do
+                if other.Selected and other ~= tab then
+                    other:SetSelected(false)
+                end
+            end
+        end
+    end)
+
+    self.TabList[#self.TabList+1] = tab
+    return setmetatable(tab, TabMeta)
+end
+
+function TabMeta:AddGroupBox(config)
+    config = config or {}
+
+    local section = {
+        Title       = config.Title or "Section",
+        Side        = config.Side,
+        SectionFrame = nil,
+    }
+
+    local isIgnored = config.Ignore == true
+    local parent    = self.frame
+                   or (section.Side == "Left"   and self.SideColumns.Left)
+                   or (section.Side == "Middle" and self.SideColumns.Middle)
+                   or (section.Side == "Right"  and self.SideColumns.Right)
+                   or self.SideColumns.Left
+
+    local frame = Renderer:Create("Frame", {
+        AutomaticSize    = Enum.AutomaticSize.Y,
+        BackgroundColor3 = "SectionBackground",
+        BorderSizePixel  = 0,
+        Visible          = not isIgnored,
+        Name             = "SectionFrame",
+        AnchorPoint      = Vector2.new(0.5, 0),
+        Position         = UDim2.new(0.5, 0, 1, 10),
+        Size             = isIgnored and UDim2.new(0, 200, 0, 0) or UDim2.new(1, 0, 0, 0),
+        Parent           = parent,
+    })
+
+    section.SectionFrame = frame
+    Renderer:Create("UIStroke", { Color = "Outline", Parent = frame })
+
+    local titleLabel = Renderer:Create("TextLabel", {
+        FontFace         = Font.fromEnum(Enum.Font.Code),
+        RichText         = true,
+        Text             = section.Title,
+        TextColor3       = "TextLight",
+        TextSize         = 13,
+        BorderSizePixel  = 0,
+        BackgroundColor3 = "SectionBackground",
+        TextYAlignment   = Enum.TextYAlignment.Top,
+        AnchorPoint      = Vector2.new(0, 0.5),
+        BackgroundTransparency = 1,
+        Position         = UDim2.new(0, 4, 0.0144, 0),
+        Size             = UDim2.new(1, 0, 0, 18),
+        Parent           = frame,
+    })
+
+    Renderer:Create("Frame", {
+        AnchorPoint      = Vector2.new(0, 1),
+        BackgroundColor3 = "Outline",
+        BorderSizePixel  = 0,
+        Position         = UDim2.new(0, 0, 1, 0),
+        Size             = UDim2.new(1, 0, 0, 3),
+        Parent           = titleLabel,
+    })
+
+    Renderer:Create("UIListLayout", {
+        Padding             = UDim.new(0, 10),
+        HorizontalAlignment = Enum.HorizontalAlignment.Center,
+        SortOrder           = Enum.SortOrder.LayoutOrder,
+        Parent              = frame,
+    })
+    Renderer:Create("UIPadding", { PaddingBottom = UDim.new(0,4), Parent = frame })
+
+    section.sectionframe = frame
+
+    return setmetatable(section, SectionMeta)
+end
+
+function SectionMeta:AddToggle(config)
+    config = config or {}
+    local el = Renderer.Proxify({
+        Title    = config.Title    or "Toggle",
+        Flag     = config.Flag     or config.Title or "Toggle",
+        Default  = config.Default  ~= nil and config.Default or false,
+        Callback = config.Callback or function() end,
+        Risky    = config.Risky    or false,
+    })
+
+    local row = Renderer:Create("Frame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel        = 0,
+        BackgroundColor3       = "SectionBackground",
+        Size                   = UDim2.new(1, 0, 0, 12),
+        Parent                 = self.sectionframe,
+    })
+
+    local indicator = Renderer:Create("Frame", {
+        BackgroundColor3 = "Accent",
+        BorderSizePixel  = 0,
+        Size             = UDim2.new(0, 12, 0, 12),
+        Parent           = row,
+    })
+
+    Renderer:Create("TextLabel", {
+        FontFace         = Font.fromEnum(Enum.Font.Code),
+        TextColor3       = el.Risky and "TextRisky" or "TextLight",
+        TextSize         = 14,
+        Text             = el.Title,
+        TextXAlignment   = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1,
+        BorderSizePixel  = 0,
+        Position         = UDim2.new(1, 6, 0, 0),
+        Size             = UDim2.new(0, 100, 1, 0),
+        Parent           = indicator,
+    })
+
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6), Parent = row })
+
+    local hitbox = Renderer:Create("TextButton", {
+        FontFace         = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+        TextSize         = 14, Text = "",
+        BackgroundTransparency = 1,
+        BorderSizePixel  = 0,
+        Size             = UDim2.new(1, 0, 1, 0),
+        Parent           = row,
+    })
+
+    Renderer:Connect(el:GetPropertyChangedSignal("Default"), function(state)
+        Library.Flags[el.Flag] = state
+        local color = state and Theme.Accent or Theme.ComponentBackground
+        TweenService:Create(indicator, TweenInfo.new(0.8, Enum.EasingStyle.Exponential), { BackgroundColor3 = color }):Play()
+        Renderer:TrackProperty(indicator, "BackgroundColor3", state and "Accent" or "ComponentBackground")
+        el.Callback(state)
+    end)
+
+    Renderer:Connect(hitbox.MouseButton1Down, function()
+        el.Default = not el.Default
+    end)
+
+    function el:Tooltip(text) Renderer:AddTooltip(text, hitbox, MainFrame) end
+    function el:OnChanged(fn) fn(el.Default) end
+
+    el.Default = el.Default
+    Library.ElementList[#Library.ElementList+1] = el
+    return el
+end
+
+function SectionMeta:AddSlider(config)
+    config = config or {}
+    local el = Renderer.Proxify({
+        Title     = config.Title     or "Slider",
+        Flag      = config.Flag      or config.Title or "Slider",
+        Min       = config.Min       or 0,
+        Max       = config.Max       or 100,
+        Default   = config.Default   or 0,
+        Increment = config.Increment or 1,
+        Callback  = config.Callback  or function() end,
+    })
+    local step = 1 / el.Increment
+
+    local row = Renderer:Create("Frame", {
+        BackgroundTransparency = 1,
+        BorderSizePixel        = 0,
+        BackgroundColor3       = "SectionBackground",
+        Size                   = UDim2.new(1, 0, 0, 18),
+        Parent                 = self.sectionframe,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6), Parent = row })
+
+    local track = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = row })
+    local fill  = Renderer:Create("Frame", { BackgroundColor3 = "Accent",             BorderSizePixel = 0, Size = UDim2.new(0,0,1,0), Parent = track })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), Parent = fill })
+
+    Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextLight", TextSize = 14, Text = el.Title,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(0, 50, 1, 0), Parent = fill,
+    })
+
+    Renderer:Create("Frame", {
+        AnchorPoint = Vector2.new(1,0), BorderSizePixel = 0,
+        BackgroundColor3 = "White", Position = UDim2.new(1,0,0,0),
+        Size = UDim2.new(0,3,1,0), Parent = fill,
+    })
+
+    local valueLabel = Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextLight", TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Right,
+        AnchorPoint = Vector2.new(1,0), BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.new(1,0,0,0), Size = UDim2.new(0.0255, 50, 1, 0), Parent = track,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4), Parent = valueLabel })
+
+    local hitbox = Renderer:Create("TextButton", {
+        FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+        TextSize = 14, Text = "", BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(1,0,1,0), Parent = track,
+    })
+
+    Renderer:Connect(el:GetPropertyChangedSignal("Default"), function(val)
+        Library.Flags[el.Flag] = val
+        local clamped = math.clamp(math.round(val * step) / step, el.Min, el.Max)
+        valueLabel.Text = tostring(val)
+        local pct = 1 - (el.Max - val) / (el.Max - el.Min)
+        TweenService:Create(fill, TweenInfo.new(0.2, Enum.EasingStyle.Sine, Enum.EasingDirection.Out), { Size = UDim2.new(pct, 0, 1, 0) }):Play()
+        el.Callback(clamped)
+    end)
+
+    el.Default = el.Default
+
+    local function UpdateFromMouse()
+        local pct = math.clamp(Mouse.X - fill.AbsolutePosition.X, 0, track.AbsoluteSize.X) / track.AbsoluteSize.X
+        el.Default = math.clamp(math.floor((el.Min + (el.Max - el.Min) * pct) * step) / step, el.Min, el.Max)
+    end
+
+    Renderer:Connect(hitbox.MouseButton1Down, function()
+        while UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
+            task.wait(); UpdateFromMouse()
+        end
+    end)
+
+    function el:OnChanged(fn) fn(el.Default) end
+
+    Library.ElementList[#Library.ElementList+1] = el
+    return el
+end
+
+function SectionMeta:AddButton(config)
+    config = config or {}
+    local el = {
+        Title    = config.Title    or "Button",
+        Callback = config.Callback or function() end,
+    }
+
+    local row = Renderer:Create("Frame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        BackgroundColor3 = "SectionBackground",
+        Size = UDim2.new(1,0,0,18), Parent = self.sectionframe,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6), Parent = row })
+
+    local bg = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = row })
+    Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextLight", TextSize = 14, Text = el.Title,
+        BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = bg,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4), Parent = bg })
+
+    local hitbox = Renderer:Create("TextButton", {
+        FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+        TextSize = 14, Text = "", BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(1,0,1,0), Parent = bg,
+    })
+
+    Renderer:Connect(hitbox.MouseButton1Down, function()
+        Renderer:Ripple(bg, Mouse.X, Mouse.Y)
+        el.Callback()
+    end)
+
+    function el:Tooltip(text) Renderer:AddTooltip(text, hitbox, MainFrame) end
+
+    Library.ElementList[#Library.ElementList+1] = el
+    return el
+end
+
+function SectionMeta:AddLabel(config)
+    config = config or {}
+    local el = { Text = config.Text or "Label" }
+
+    local row = Renderer:Create("Frame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        BackgroundColor3 = "SectionBackground",
+        Size = UDim2.new(1,0,0,18), Parent = self.sectionframe,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6), Parent = row })
+    local bg = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = row })
+    Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextLight", TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
+        Text = el.Text, BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = bg,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4), Parent = bg })
+
+    Library.ElementList[#Library.ElementList+1] = el
+    return el
+end
+
+function SectionMeta:AddLine()
+    Renderer:Create("Frame", {
+        BackgroundTransparency = 0, BorderSizePixel = 0,
+        BackgroundColor3 = "Accent",
+        Size = UDim2.new(1, -12, 0, 2), Parent = self.sectionframe,
+    })
+    return {}
+end
+
+function SectionMeta:AddInput(config)
+    config = config or {}
+    local el = Renderer.Proxify({
+        Title           = config.Title           or "Input",
+        PlaceholderText = config.PlaceholderText or "Type here...",
+        Flag            = config.Flag            or config.Title or "Input",
+        Default         = config.Default         or "",
+        Callback        = config.Callback        or function() end,
+    })
+
+    local row = Renderer:Create("Frame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        BackgroundColor3 = "SectionBackground",
+        Size = UDim2.new(1,0,0,18), Parent = self.sectionframe,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6), Parent = row })
+
+    local bg = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = row })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), Parent = bg })
+
+    local titleLabel = Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        Text = el.Title..":", TextColor3 = "TextLight", TextSize = 14,
+        Size = UDim2.fromScale(0,1), AutomaticSize = Enum.AutomaticSize.X,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1, BorderSizePixel = 0, Parent = bg,
+    })
+
+    local textBox = Renderer:Create("TextBox", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        PlaceholderColor3 = "TextDark", PlaceholderText = el.PlaceholderText,
+        Text = el.Default, TextColor3 = "Accent", TextSize = 14,
+        TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left,
+        Active = true, BackgroundTransparency = 1, BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0,0), Position = UDim2.new(1,4,0,0),
+        Selectable = true, Size = UDim2.new(1,0,1,0), Parent = titleLabel,
+    })
+
+    Renderer:Connect(el:GetPropertyChangedSignal("Default"), function(text)
+        Library.Flags[el.Flag] = text
+        textBox.Text = text
+        el.Callback(text)
+    end)
+    Renderer:Connect(textBox.FocusLost, function() el.Default = textBox.Text end)
+
+    function el:Tooltip(text) Renderer:AddTooltip(text, row, MainFrame) end
+    function el:OnChanged(fn) fn(el.Default) end
+
+    Library.ElementList[#Library.ElementList+1] = el
+    return el
+end
+
+function SectionMeta:AddDropdown(config)
+    config = config or {}
+    local el = Renderer.Proxify({
+        Title    = config.Title    or "Dropdown",
+        Flag     = config.Flag     or config.Title or "Dropdown",
+        Options  = config.Options  or {},
+        Default  = config.Default  or (config.Options and config.Options[1]) or "",
+        Callback = config.Callback or function() end,
+        Opened   = false,
+    })
+
+    local row = Renderer:Create("Frame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        BackgroundColor3 = "SectionBackground",
+        Size = UDim2.new(1,0,0,18), Parent = self.sectionframe,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6), Parent = row })
+
+    local bg = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = row })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4), Parent = bg })
+
+    Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextLight", Text = el.Title, TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(0,50,1,0), Parent = bg,
+    })
+
+    local arrowLabel = Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        Text = "▼", TextColor3 = "Accent", TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1,0),
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.new(1,0,0,0), Size = UDim2.new(0,14,1,0), Parent = bg,
+    })
+
+    local selectedLabel = Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextDark", TextSize = 14,
+        AnchorPoint = Vector2.new(1,0), TextXAlignment = Enum.TextXAlignment.Right,
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Position = UDim2.new(1,-16,0,0), Size = UDim2.new(0,50,1,0), Parent = bg,
+    })
+
+    local listContainer = Renderer:Create("TextButton", {
+        FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+        Text = "", TextSize = 14, AutoButtonColor = false,
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.new(0,-4,1,0), Size = UDim2.new(1,8,0,100),
+        Visible = false, ZIndex = 2, Parent = bg,
+    })
+
+    local listScroll = Renderer:Create("ScrollingFrame", {
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
+        ScrollBarImageColor3 = "Accent", ScrollBarThickness = 4,
+        ScrollingDirection = Enum.ScrollingDirection.Y, Active = true,
+        BackgroundColor3 = "ComponentBackground", BackgroundTransparency = 0,
+        BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), ZIndex = 2, Parent = listContainer,
+    })
+    Renderer:Create("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = listScroll })
+
+    local hitbox = Renderer:Create("TextButton", {
+        FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+        TextSize = 14, Text = "", BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(1,0,1,0), Parent = bg,
+    })
+
+    function el:AddOption(opts)
+        if type(opts) ~= "table" then return end
+        for _, opt in pairs(opts) do
+            local btn = Renderer:Create("TextButton", {
+                FontFace = Font.fromEnum(Enum.Font.Code),
+                Text = tostring(opt), TextColor3 = "TextLight", TextSize = 14,
+                Name = tostring(opt), BackgroundColor3 = "DropdownOptionBg",
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Active = false, BackgroundTransparency = 0, BorderSizePixel = 0,
+                Selectable = false, Size = UDim2.new(1,0,0,20), ZIndex = 3, Parent = listScroll,
+            })
+            Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), Parent = btn })
+            Renderer:Connect(btn.MouseButton1Down, function() el.Default = opt end)
+        end
+    end
+
+    function el:Clear()
+        for _, c in pairs(listScroll:GetChildren()) do
+            if c:IsA("TextButton") then c:Destroy() end
+        end
+        table.clear(el.Options)
+        el.Default = ""
+    end
+
+    Renderer:Connect(el:GetPropertyChangedSignal("Default"), function(val)
+        Library.Flags[el.Flag] = val
+        selectedLabel.Text = tostring(val)
+        el.Callback(val)
+        for _, c in pairs(listScroll:GetChildren()) do
+            if c:IsA("TextButton") then
+                local isSelected = c.Name == val
+                TweenService:Create(c, TweenInfo.new(0.8, Enum.EasingStyle.Exponential), {
+                    TextColor3 = isSelected and Theme.Accent or Theme.TextLight,
+                }):Play()
+            end
+        end
+    end)
+
+    Renderer:Connect(el:GetPropertyChangedSignal("Opened"), function(state)
+        arrowLabel.Text        = state and "▲" or "▼"
+        listContainer.Visible  = state
+        if state then Library.OpenDropdowns[listContainer] = true
+        else           Library.OpenDropdowns[listContainer] = nil end
+    end)
+
+    Renderer:Connect(hitbox.MouseButton1Down, function()
+        if not Renderer:MouseOverOpenElement() then
+            el.Opened = not el.Opened
+        end
+    end)
+
+    Renderer:Connect(UserInputService.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 then
+            local pos  = listContainer.AbsolutePosition
+            local size = listContainer.AbsoluteSize
+            if Mouse.X < pos.X or Mouse.X > pos.X+size.X
+            or Mouse.Y < pos.Y-21 or Mouse.Y > pos.Y+size.Y then
+                el.Opened = false
+            end
+        end
+    end)
+
+    function el:Tooltip(text) Renderer:AddTooltip(text, hitbox, MainFrame) end
+    function el:OnChanged(fn) fn(el.Default) end
+
+    el:AddOption(el.Options)
+    el.Default = el.Default
+    Library.ElementList[#Library.ElementList+1] = el
+    return el
+end
+
+function SectionMeta:AddMultiDropdown(config)
+    config = config or {}
+    local el = Renderer.Proxify({
+        Title           = config.Title    or "MultiDropdown",
+        Flag            = config.Flag     or config.Title or "MultiDropdown",
+        Options         = config.Options  or {},
+        Default         = config.Default  or {},
+        Callback        = config.Callback or function() end,
+        Opened          = false,
+        Value           = nil,
+        IsMultiDropdown = true,
+    })
+
+    local row = Renderer:Create("Frame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        BackgroundColor3 = "SectionBackground",
+        Size = UDim2.new(1,0,0,18), Parent = self.sectionframe,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6), Parent = row })
+
+    local bg = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = row })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4), Parent = bg })
+
+    Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextLight", Text = el.Title, TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(0,50,1,0), Parent = bg,
+    })
+
+    local arrowLabel = Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        Text = "▼", TextColor3 = "Accent", TextSize = 14,
+        TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1,0),
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.new(1,0,0,0), Size = UDim2.new(0,14,1,0), Parent = bg,
+    })
+
+    local selectedLabel = Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextDark", TextSize = 14,
+        AnchorPoint = Vector2.new(1,0), TextXAlignment = Enum.TextXAlignment.Right,
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        Position = UDim2.new(1,-16,0,0), Size = UDim2.new(0,50,1,0), Parent = bg,
+    })
+
+    local listContainer = Renderer:Create("TextButton", {
+        Text = "", TextSize = 14, AutoButtonColor = false,
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.new(0,-4,1,0), Size = UDim2.new(1,8,0,100),
+        Visible = false, ZIndex = 2, Parent = bg,
+    })
+
+    local listScroll = Renderer:Create("ScrollingFrame", {
+        AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
+        ScrollBarImageColor3 = "Accent", ScrollBarThickness = 4,
+        ScrollingDirection = Enum.ScrollingDirection.Y, Active = true,
+        BackgroundColor3 = "ComponentBackground", BackgroundTransparency = 0,
+        BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), ZIndex = 2, Parent = listContainer,
+    })
+    Renderer:Create("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder, Parent = listScroll })
+
+    local hitbox = Renderer:Create("TextButton", {
+        FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+        TextSize = 14, Text = "", BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(1,0,1,0), Parent = bg,
+    })
+
+    local function RefreshColors()
+        for _, c in pairs(listScroll:GetChildren()) do
+            if c:IsA("TextButton") then
+                local isSelected = table.find(el.Default, c.Name) ~= nil
+                TweenService:Create(c, TweenInfo.new(0.8, Enum.EasingStyle.Exponential), {
+                    TextColor3 = isSelected and Theme.Accent or Theme.TextLight,
+                }):Play()
+            end
+        end
+        selectedLabel.Text = table.concat(el.Default, ", ")
+        el.Callback(el.Default)
+        Library.Flags[el.Flag] = el.Default
+    end
+
+    function el:AddOption(opts)
+        if typeof(opts) ~= "table" then return end
+        for _, opt in pairs(opts) do
+            local btn = Renderer:Create("TextButton", {
+                FontFace = Font.fromEnum(Enum.Font.Code),
+                Text = tostring(opt), TextColor3 = "TextLight", TextSize = 14,
+                Name = tostring(opt), BackgroundColor3 = "DropdownOptionBg",
+                TextXAlignment = Enum.TextXAlignment.Left,
+                Active = false, BackgroundTransparency = 0, BorderSizePixel = 0,
+                Selectable = false, Size = UDim2.new(1,0,0,20), ZIndex = 3, Parent = listScroll,
+            })
+            Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), Parent = btn })
+            Renderer:Connect(btn.MouseButton1Down, function() el.Value = opt end)
+        end
+    end
+
+    function el:Clear()
+        for _, c in pairs(listScroll:GetChildren()) do
+            if c:IsA("TextButton") then c:Destroy() end
+        end
+        table.clear(el.Options)
+        el.Default = {}
+    end
+
+    Renderer:Connect(el:GetPropertyChangedSignal("Value"), function(val)
+        local idx = table.find(el.Default, val)
+        if idx then table.remove(el.Default, idx)
+        else        table.insert(el.Default, val) end
+        RefreshColors()
+    end)
+
+    Renderer:Connect(el:GetPropertyChangedSignal("Opened"), function(state)
+        arrowLabel.Text       = state and "▲" or "▼"
+        listContainer.Visible = state
+    end)
+
+    Renderer:Connect(hitbox.MouseButton1Down, function()
+        el.Opened = not el.Opened
+    end)
+
+    function el:Tooltip(text) Renderer:AddTooltip(text, hitbox, MainFrame) end
+    function el:OnChanged(fn) fn(el.Default) end
+
+    el:AddOption(el.Options)
+    for _, v in pairs(el.Default) do el.Value = v end
+    Library.ElementList[#Library.ElementList+1] = el
+    return el
+end
+
+function SectionMeta:AddColorPicker(config)
+    config = config or {}
+    local el = Renderer.Proxify({
+        Title        = config.Title    or "Color Picker",
+        Flag         = config.Flag     or config.Title or "ColorPicker",
+        Default      = config.Default  or Color3.fromRGB(244,244,244),
+        Callback     = config.Callback or function() end,
+        IsColorPicker = true,
+    })
+
+    local row = Renderer:Create("Frame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        BackgroundColor3 = "SectionBackground",
+        Size = UDim2.new(1,0,0,18), Parent = self.sectionframe,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6), Parent = row })
+
+    local bg = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = row })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4), Parent = bg })
+    Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextLight", TextSize = 14, Text = el.Title,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1, BorderSizePixel = 0, Size = UDim2.new(0,50,1,0), Parent = bg,
+    })
+
+    local swatch = Renderer:Create("TextButton", {
+        AnchorPoint = Vector2.new(1,0.5), AutoButtonColor = false, Text = "",
+        BackgroundColor3 = el.Default, BorderSizePixel = 0,
+        Position = UDim2.new(1,0,0.5,0), Size = UDim2.new(0,30,1,-6),
+        ZIndex = 1, Parent = bg,
+    })
+    Renderer:Create("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(255,255,255)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(180,180,180)),
+        }), Rotation = -90, Parent = swatch,
+    })
+
+    local pickerContainer = Renderer:Create("TextButton", {
+        Text = "", TextSize = 14, Visible = false,
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.new(1.09,0,0.167,0), Size = UDim2.new(0,167,0,142),
+        ZIndex = 2, Parent = bg,
+    })
+
+    local pickerBg = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), ZIndex = 3, Parent = pickerContainer })
+    Renderer:Create("UIPadding", { PaddingBottom = UDim.new(0,8), PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,8), Parent = pickerBg })
+
+    local svGrad = Renderer:Create("ImageButton", {
+        Image = "rbxassetid://11970108040", BackgroundColor3 = el.Default,
+        BorderSizePixel = 0, Position = UDim2.new(0,0,0.076,0),
+        Size = UDim2.new(0,132,0,119), ZIndex = 3, Parent = pickerBg,
+    })
+
+    local svHandle = Renderer:Create("Frame", {
+        BackgroundColor3 = "White", BackgroundTransparency = 1,
+        ClipsDescendants = true, Position = UDim2.new(0.961,0,0.0187,0),
+        Size = UDim2.new(0,8,0,8), ZIndex = 3, Parent = svGrad,
+    })
+    Renderer:Create("UIStroke", { Color = "White", Parent = svHandle })
+    Renderer:Create("UICorner", { CornerRadius = UDim.new(1,0), Parent = svHandle })
+
+    local hueBar = Renderer:Create("ImageButton", {
+        Image = "rbxassetid://11970136481", AnchorPoint = Vector2.new(1,0),
+        BorderSizePixel = 0, Position = UDim2.new(1,0,0.076,0),
+        Size = UDim2.new(0,16,0,119), ZIndex = 3, Parent = pickerBg,
+    })
+
+    local hueHandle = Renderer:Create("Frame", {
+        AnchorPoint = Vector2.new(0.5,0), BackgroundColor3 = el.Default,
+        ClipsDescendants = true, Position = UDim2.new(0.5,0,-0.014,0),
+        Size = UDim2.new(1.36,0,0.0203,0), ZIndex = 3, Parent = hueBar,
+    })
+
+    local hitbox = Renderer:Create("TextButton", {
+        FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+        TextSize = 14, Text = "", BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(1,0,1,0), ZIndex = 2, Parent = bg,
+    })
+
+    local h, s, v = el.Default:ToHSV()
+
+    local function Refresh()
+        local c3 = Color3.fromHSV(h, s, v)
+        swatch.BackgroundColor3   = c3
+        hueHandle.Position        = UDim2.new(0.5,0,h,0)
+        svGrad.BackgroundColor3   = Color3.fromHSV(h,1,1)
+        svHandle.Position         = UDim2.new(s,0,1-v,0)
+        Library.Flags[el.Flag]    = ColorToHSVString(c3)
+        el.Callback(c3)
+    end
+
+    Renderer:Connect(el:GetPropertyChangedSignal("Default"), function(c3)
+        if typeof(c3) ~= "Color3" then return end
+        task.spawn(function()
+            h, s, v = c3:ToHSV()
+            Refresh()
+        end)
+    end)
+
+    Renderer:Connect(hitbox.MouseButton1Click, function()
+        if not Renderer:MouseOverOpenElement() then
+            local visible = not pickerContainer.Visible
+            pickerContainer.Visible = visible
+            if visible then Library.OpenDropdowns[pickerContainer] = true
+            else             Library.OpenDropdowns[pickerContainer] = nil end
+        end
+    end)
+
+    Renderer:Connect(svGrad.MouseButton1Down, function()
+        while UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
+            task.wait()
+            s = math.clamp(Mouse.X - svGrad.AbsolutePosition.X, 0, svGrad.AbsoluteSize.X) / svGrad.AbsoluteSize.X
+            v = 1 - math.clamp(Mouse.Y - svGrad.AbsolutePosition.Y, 0, svGrad.AbsoluteSize.Y) / svGrad.AbsoluteSize.Y
+            Refresh()
+        end
+    end)
+
+    Renderer:Connect(hueBar.MouseButton1Down, function()
+        while UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
+            task.wait()
+            h = math.clamp(Mouse.Y - hueBar.AbsolutePosition.Y, 0, hueBar.AbsoluteSize.Y) / hueBar.AbsoluteSize.Y
+            Refresh()
+        end
+    end)
+
+    function el:Tooltip(text) Renderer:AddTooltip(text, hitbox, MainFrame) end
+    function el:OnChanged(fn) fn(swatch.BackgroundColor3) end
+
+    el.Default = el.Default
+    Library.ElementList[#Library.ElementList+1] = el
+    return el
+end
+
+function SectionMeta:AddKeyPicker(config)
+    config = config or {}
+    local el = Renderer.Proxify({
+        Title    = config.Title    or "Key Picker",
+        Flag     = config.Flag     or config.Title or "KeyPicker",
+        Default  = config.Default  or "Q",
+        Mode     = config.Mode     or "Toggle",
+        Value    = config.Value    ~= nil and config.Value or false,
+        Callback = config.Callback or function() end,
+    })
+
+    local isListening = false
+    local isHeld      = false
+    local toggleState = el.Value
+    local isHoldMode  = el.Mode == "Hold"
+    local isTogMode   = el.Mode == "Toggle"
+
+    local row = Renderer:Create("Frame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        BackgroundColor3 = "SectionBackground",
+        Size = UDim2.new(1,0,0,18), Parent = self.sectionframe,
+    })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,6), PaddingRight = UDim.new(0,6), Parent = row })
+
+    local bg = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, Size = UDim2.new(1,0,1,0), Parent = row })
+    Renderer:Create("UIPadding", { PaddingLeft = UDim.new(0,4), PaddingRight = UDim.new(0,4), Parent = bg })
+
+    local keyLabel = Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextDark", TextSize = 14, RichText = true,
+        TextXAlignment = Enum.TextXAlignment.Right, AnchorPoint = Vector2.new(1,0),
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.new(1,0,0,0), Size = UDim2.new(0.0255,50,1,0), Parent = bg,
+    })
+
+    Renderer:Create("TextLabel", {
+        FontFace = Font.fromEnum(Enum.Font.Code),
+        TextColor3 = "TextLight", TextSize = 14, Text = el.Title,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(0,50,1,0), Parent = bg,
+    })
+
+    local hitbox = Renderer:Create("TextButton", {
+        FontFace = Font.new("rbxasset://fonts/families/SourceSansPro.json"),
+        TextSize = 14, Text = "", BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(1,0,1,0), Parent = bg,
+    })
+
+    local modePopup = Renderer:Create("TextButton", {
+        Text = "", ZIndex = 2, Visible = false,
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Position = UDim2.new(1,10,0,0), Size = UDim2.new(0,71,0,43), Parent = bg,
+    })
+    local modeBg = Renderer:Create("Frame", { BackgroundColor3 = "ComponentBackground", BorderSizePixel = 0, ZIndex = 3, Size = UDim2.new(1,0,1,0), Parent = modePopup })
+    Renderer:Create("UIListLayout", { Padding = UDim.new(0,6), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center, Parent = modeBg })
+
+    local function SetMode(mode)
+        el.Mode  = mode
+        isHoldMode = mode == "Hold"
+        isTogMode  = mode == "Toggle"
+        for _, c in pairs(modeBg:GetChildren()) do
+            if c:IsA("TextButton") then
+                local isActive = c.Name == mode
+                c.TextColor3 = isActive and Theme.Accent or Theme.TextDark
+                Renderer:TrackProperty(c, "TextColor3", isActive and "Accent" or "TextDark")
+            end
+        end
+    end
+
+    for _, mode in pairs({ "Toggle", "Hold" }) do
+        local btn = Renderer:Create("TextButton", {
+            FontFace = Font.fromEnum(Enum.Font.Code),
+            Text = mode, TextColor3 = "TextDark", TextSize = 14,
+            ZIndex = 3, Name = mode, BackgroundTransparency = 1, BorderSizePixel = 0,
+            Size = UDim2.new(1,0,0,14), Parent = modeBg,
+        })
+        Renderer:Connect(btn.MouseButton1Down, function()
+            if not isListening then SetMode(mode) end
+        end)
+    end
+
+    Renderer:Connect(hitbox.MouseButton2Down, function()
+        modePopup.Visible = not modePopup.Visible
+    end)
+
+    Renderer:Connect(hitbox.MouseButton1Click, function()
+        if not isListening then
+            isListening = true
+            keyLabel.Text = "..."
+        end
+    end)
+
+    local function IsKeyBlacklisted(keyCode)
+        for _, k in ipairs(Library.BlacklistedKeys) do
+            if k == keyCode then return true end
+        end
+        return false
+    end
+    local function IsMouseWhitelisted(inputType)
+        for _, m in ipairs(Library.WhitelistedMouseButtons) do
+            if m == inputType then return true end
+        end
+        return false
+    end
+
+    Renderer:Connect(UserInputService.InputBegan, function(input)
+        local keyName = input.KeyCode and input.KeyCode.Name
+        local isActive = keyName == el.Default or (input.UserInputType and input.UserInputType.Name == el.Default)
+
+        if isActive and not isListening then
+            if isHoldMode then
+                isHeld = true; el.Value = true; el.Callback(true)
+            elseif isTogMode then
+                toggleState = not toggleState
+                el.Value = toggleState; el.Callback(toggleState)
+            end
+        elseif isListening then
+            local captured = nil
+            if input.KeyCode and not IsKeyBlacklisted(input.KeyCode) then
+                captured = input.KeyCode
+            elseif input.UserInputType and IsMouseWhitelisted(input.UserInputType) then
+                captured = input.UserInputType
+            end
+            if captured then
+                isListening  = false
+                el.Default   = captured.Name
+            end
+        end
+    end)
+
+    Renderer:Connect(el:GetPropertyChangedSignal("Default"), function(keyName)
+        Library.Flags[el.Flag] = keyName
+        while task.wait() do
+            if not isListening then
+                local hex   = Theme.Accent:ToHex()
+                local short = Library.ShortKeybindNames[keyName] or keyName:upper()
+                keyLabel.Text = ("<font color='#%s'>[ </font>%s<font color='#%s'> ]</font>"):format(hex, short, hex)
+            end
+        end
+    end)
+
+    Renderer:Connect(UserInputService.InputEnded, function(input)
+        local isActive = input.KeyCode and input.KeyCode.Name == el.Default
+                      or input.UserInputType and input.UserInputType.Name == el.Default
+        if isActive and isHoldMode and isHeld then
+            isHeld = false; el.Value = false; el.Callback(false)
+        end
+    end)
+
+    SetMode(el.Mode)
+    el.Default = el.Default
+
+    function el:Tooltip(text) Renderer:AddTooltip(text, hitbox, MainFrame) end
+
+    Library.ElementList[#Library.ElementList+1] = el
+    return el
+end
+
+-- Component showcase
+local Window = Library:CreateWindow({
+    Title     = "Showcase",
+    GameTitle = "UI Components",
+    TabStyle  = "Left",
+})
+
+Window:Watermark(nil, "Showcase", "0")
+Window:SetWatermark(true)
+Window:AddSettingsTab("showcase_cfg")
+
+local function Say(text)
+    Window:Notify({ Text = text, Duration = 2 })
+end
+
+local Tab = Window:AddTab({ Title = " Showcase " })
+
+local Left  = Tab:AddGroupBox({ Title = "Toggles & Sliders", Side = "Left"   })
+local Mid   = Tab:AddGroupBox({ Title = "Dropdowns",         Side = "Middle" })
+local Right = Tab:AddGroupBox({ Title = "Other Controls",    Side = "Right"  })
+
+Left:AddLabel({ Text = "Toggles" })
+
+Left:AddToggle({
+    Title    = "Basic Toggle",
+    Flag     = "Demo_Basic",
+    Default  = false,
+    Callback = function(state) Say("Basic Toggle: " .. tostring(state)) end,
+})
+
+Left:AddToggle({
+    Title    = "Enabled By Default",
+    Flag     = "Demo_OnByDefault",
+    Default  = true,
+    Callback = function(state) print("Enabled By Default:", state) end,
+})
+
+local RiskyToggle = Left:AddToggle({
+    Title    = "Risky Toggle (red)",
+    Flag     = "Demo_Risky",
+    Default  = false,
+    Risky    = true,
+    Callback = function(state) print("Risky Toggle:", state) end,
+})
+RiskyToggle:Tooltip("Risky = true tints the title red")
+
+Left:AddLine()
+Left:AddLabel({ Text = "Sliders" })
+
+Left:AddSlider({
+    Title     = "Integer (0-100)",
+    Flag      = "Demo_SliderInt",
+    Min       = 0, Max = 100, Increment = 1, Default = 50,
+    Callback  = function(v) print("Integer slider:", v) end,
+})
+
+Left:AddSlider({
+    Title     = "Float (0-1, step 0.05)",
+    Flag      = "Demo_SliderFloat",
+    Min       = 0, Max = 1, Increment = 0.05, Default = 0.5,
+    Callback  = function(v) print("Float slider:", v) end,
+})
+
+Left:AddSlider({
+    Title     = "Wide (50-2000, step 50)",
+    Flag      = "Demo_SliderWide",
+    Min       = 50, Max = 2000, Increment = 50, Default = 1000,
+    Callback  = function(v) print("Wide slider:", v) end,
+})
+
+Mid:AddLabel({ Text = "Single select" })
+
+Mid:AddDropdown({
+    Title    = "Mode",
+    Flag     = "Demo_Mode",
+    Options  = { "Easy", "Normal", "Hard", "Insane" },
+    Default  = "Normal",
+    Callback = function(v) print("Mode:", v) end,
+})
+
+Mid:AddLine()
+Mid:AddLabel({ Text = "Multi select" })
+
+Mid:AddMultiDropdown({
+    Title    = "Features",
+    Flag     = "Demo_Features",
+    Options  = { "Alpha", "Beta", "Gamma", "Delta" },
+    Default  = { "Alpha", "Gamma" },
+    Callback = function(selected) print("Features:", table.concat(selected, ", ")) end,
+})
+
+Mid:AddLine()
+Mid:AddLabel({ Text = "Dynamic options" })
+
+local PlayerDropdown = Mid:AddDropdown({
+    Title    = "Players",
+    Flag     = "Demo_Players",
+    Options  = {},
+    Callback = function(v) print("Selected player:", v) end,
+})
+
+local function RefreshPlayers()
+    local names = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        table.insert(names, p.Name)
+    end
+    PlayerDropdown:Clear()
+    PlayerDropdown:AddOption(names)
+    if names[1] then PlayerDropdown.Default = names[1] end
+end
+RefreshPlayers()
+
+Mid:AddButton({
+    Title    = "Refresh Players",
+    Callback = function()
+        RefreshPlayers()
+        Say("Player list refreshed")
+    end,
+})
+
+Right:AddLabel({ Text = "Buttons" })
+
+Right:AddButton({
+    Title    = "Show Notification",
+    Callback = function()
+        Window:Notify({ Text = "Hello from a button", Duration = 3, Color = Color3.fromRGB(0, 200, 255) })
+    end,
+})
+
+Right:AddButton({
+    Title    = "Print All Flags",
+    Callback = function()
+        for flag, value in pairs(Library.Flags) do
+            print(flag, "=", typeof(value) == "table" and table.concat(value, ", ") or tostring(value))
+        end
+        Say("Flags printed to console")
+    end,
+})
+
+Right:AddLine()
+Right:AddLabel({ Text = "Key pickers (click, then press a key)" })
+
+Right:AddKeyPicker({
+    Title    = "Toggle Key",
+    Flag     = "Demo_KeyToggle",
+    Default  = "X",
+    Mode     = "Toggle",
+    Callback = function(state) print("Toggle key state:", state) end,
+})
+
+local HoldKey = Right:AddKeyPicker({
+    Title    = "Hold Key",
+    Flag     = "Demo_KeyHold",
+    Default  = "Z",
+    Mode     = "Hold",
+    Callback = function(state) print("Hold key state:", state) end,
+})
+HoldKey:Tooltip("Active only while the key is held")
+
+Right:AddLine()
+Right:AddLabel({ Text = "Colors & text" })
+
+Right:AddColorPicker({
+    Title    = "Color A",
+    Flag     = "Demo_ColorA",
+    Default  = Color3.fromRGB(255, 80, 80),
+    Callback = function(c) print("Color A:", c) end,
+})
+
+Right:AddColorPicker({
+    Title    = "Color B",
+    Flag     = "Demo_ColorB",
+    Default  = Color3.fromRGB(80, 160, 255),
+    Callback = function(c) print("Color B:", c) end,
+})
+
+Right:AddInput({
+    Title           = "Text Input",
+    Flag            = "Demo_Text",
+    Default         = "",
+    PlaceholderText = "type something",
+    Callback        = function(text) print("Text input:", text) end,
+})
+
+Window:Notify({ Text = "Showcase loaded", Duration = 3 })
