@@ -1829,3 +1829,5 @@ function SectionMeta:AddKeyPicker(config)
     Library.ElementList[#Library.ElementList+1] = el
     return el
 end
+
+return Library
